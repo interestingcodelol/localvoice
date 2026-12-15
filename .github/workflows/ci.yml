@@ -97,14 +97,17 @@ jobs:
           & $installer --root $root --accept-licenses --default-answer --confirm-command install | Out-Null
           if ($LASTEXITCODE -ne 0) { throw "Vulkan SDK installer failed: $LASTEXITCODE" }
           if (-not (Test-Path "$root\Bin\glslc.exe")) { throw "glslc missing after install" }
-          # ggml-vulkan finds SPIRV-Headers through CMake's package search,
-          # which only looks under prefixes it is given.
-          $spirv = Get-ChildItem $root -Recurse -Filter "SPIRV-HeadersConfig.cmake" | Select-Object -First 1
-          if (-not $spirv) { throw "SPIRV-HeadersConfig.cmake missing from the Vulkan SDK" }
-          "SPIRV-Headers config: $($spirv.FullName)"
+          # ggml-vulkan needs SPIRV-Headers' CMake package. The SDK ships its
+          # config one folder higher than the config's own prefix maths
+          # expects (it would resolve to C:\VulkanSDK\include), so give it the
+          # standard <prefix>\Lib\cmake\SPIRV-Headers layout.
+          $configs = Get-ChildItem "$root\Lib\cmake" -Filter "SPIRV-Headers*.cmake"
+          if (-not $configs) { throw "SPIRV-Headers CMake config missing from the Vulkan SDK" }
+          $spirvDir = New-Item -ItemType Directory -Force "$root\Lib\cmake\SPIRV-Headers"
+          $configs | Copy-Item -Destination $spirvDir
+          if (-not (Test-Path "$root\Include\spirv")) { throw "SPIRV headers missing from $root\Include" }
           "VULKAN_SDK=$root" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          "CMAKE_PREFIX_PATH=$root" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          "SPIRV-Headers_DIR=$($spirv.DirectoryName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "SPIRV-Headers_DIR=$spirvDir" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           "$root\Bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

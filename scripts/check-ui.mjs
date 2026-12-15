@@ -506,7 +506,8 @@ try {
 
   // Prompt mode with the editor installed, and tray sync.
   {
-    const page = await newPage({ width: 510, height: 524 });
+    // 2x so these double as the README screenshots.
+    const page = await newPage({ width: 510, height: 524 }, 2);
     await open(page, "http://127.0.0.1/index.html", {
       label: "main",
       modelDownloaded: true,
