@@ -84,11 +84,21 @@ jobs:
           toolchain: stable
           components: rustfmt
 
+      # Straight from LunarG rather than a third-party action: the repository
+      # requires every action, nested ones included, to be pinned by SHA.
       - name: Install Vulkan SDK
-        uses: humbletim/install-vulkan-sdk@30ba978f977e81b72d091fc8888feb1fb26f9aff # v1.2
-        with:
-          version: 1.4.309.0
-          cache: true
+        shell: pwsh
+        env:
+          VULKAN_VERSION: 1.4.309.0
+        run: |
+          $installer = "$env:RUNNER_TEMP\vulkan-sdk.exe"
+          Invoke-WebRequest "https://sdk.lunarg.com/sdk/download/$env:VULKAN_VERSION/windows/VulkanSDK-$env:VULKAN_VERSION-Installer.exe" -OutFile $installer
+          $root = "C:\VulkanSDK\$env:VULKAN_VERSION"
+          & $installer --root $root --accept-licenses --default-answer --confirm-command install | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "Vulkan SDK installer failed: $LASTEXITCODE" }
+          if (-not (Test-Path "$root\Bin\glslc.exe")) { throw "glslc missing after install" }
+          "VULKAN_SDK=$root" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "$root\Bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
