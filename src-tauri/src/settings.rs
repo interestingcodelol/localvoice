@@ -605,7 +605,7 @@ fn default_autostart_enabled() -> bool {
 }
 
 fn default_update_checks_enabled() -> bool {
-    true
+    false
 }
 
 fn default_show_whats_new_on_update() -> bool {
@@ -665,7 +665,7 @@ fn default_debug_mode() -> bool {
 }
 
 fn default_log_level() -> LogLevel {
-    LogLevel::Debug
+    LogLevel::Info
 }
 
 fn default_word_correction_threshold() -> f64 {
@@ -691,7 +691,7 @@ fn default_auto_submit() -> bool {
 }
 
 fn default_history_limit() -> usize {
-    5
+    0
 }
 
 fn default_recording_retention_period() -> RecordingRetentionPeriod {
@@ -707,7 +707,7 @@ fn default_sound_theme() -> SoundTheme {
 }
 
 fn default_theme() -> Theme {
-    Theme::System
+    Theme::Dark
 }
 
 fn default_post_process_enabled() -> bool {
@@ -958,7 +958,7 @@ pub const SETTINGS_STORE_PATH: &str = "settings_store.json";
 
 pub fn get_default_settings() -> AppSettings {
     #[cfg(target_os = "windows")]
-    let default_shortcut = "ctrl+space";
+    let default_shortcut = "ctrl_left+`";
     #[cfg(target_os = "macos")]
     let default_shortcut = "option+space";
     #[cfg(target_os = "linux")]
@@ -1011,7 +1011,7 @@ pub fn get_default_settings() -> AppSettings {
     AppSettings {
         settings_schema_version: default_settings_schema_version(),
         bindings,
-        shortcut_activation: ShortcutActivation::default(),
+        shortcut_activation: ShortcutActivation::PushToTalk,
         hold_threshold_ms: default_hold_threshold_ms(),
         audio_feedback: false,
         audio_feedback_volume: default_audio_feedback_volume(),
@@ -1021,8 +1021,10 @@ pub fn get_default_settings() -> AppSettings {
         update_checks_enabled: default_update_checks_enabled(),
         show_whats_new_on_update: default_show_whats_new_on_update(),
         whats_new_last_seen_version: default_whats_new_last_seen_version(),
-        selected_model: "".to_string(),
-        onboarding_completed: false,
+        selected_model:
+            "handy-computer/parakeet-unified-en-0.6b-gguf/parakeet-unified-en-0.6b-Q8_0.gguf"
+                .to_string(),
+        onboarding_completed: true,
         always_on_microphone: false,
         spoken_languages: Vec::new(),
         selected_microphone: None,
@@ -1035,12 +1037,12 @@ pub fn get_default_settings() -> AppSettings {
         debug_mode: false,
         log_level: default_log_level(),
         custom_words: Vec::new(),
-        model_unload_timeout: ModelUnloadTimeout::default(),
+        model_unload_timeout: ModelUnloadTimeout::Min15,
         word_correction_threshold: default_word_correction_threshold(),
         history_limit: default_history_limit(),
         recording_retention_period: default_recording_retention_period(),
         paste_method: PasteMethod::default(),
-        clipboard_handling: ClipboardHandling::default(),
+        clipboard_handling: ClipboardHandling::CopyToClipboard,
         auto_submit: default_auto_submit(),
         auto_submit_key: AutoSubmitKey::default(),
         post_process_enabled: default_post_process_enabled(),
@@ -1240,7 +1242,7 @@ fn apply_settings_migrations(
     // One-time shortcut activation migration (only while the new key is
     // absent): the retired `push_to_talk` bool maps onto the two legacy modes so
     // upgrading users keep exactly the behavior they had. Only fresh installs
-    // get the hold-or-toggle default.
+    // get the default (push to talk in LocalVoice).
     if settings_value.get("shortcut_activation").is_none() {
         if let Some(push_to_talk) = settings_value.get("push_to_talk").and_then(|v| v.as_bool()) {
             settings.shortcut_activation = if push_to_talk {
@@ -2001,15 +2003,13 @@ mod tests {
     }
 
     #[test]
-    fn shortcut_activation_defaults_to_hold_or_toggle_without_legacy_key() {
+    fn shortcut_activation_defaults_to_push_to_talk_without_legacy_key() {
+        // LocalVoice is hold-to-talk out of the box.
         let mut settings = get_default_settings();
         let raw = serde_json::json!({ "selected_model": "" });
 
         apply_settings_migrations(&mut settings, &raw);
-        assert_eq!(
-            settings.shortcut_activation,
-            ShortcutActivation::HoldOrToggle
-        );
+        assert_eq!(settings.shortcut_activation, ShortcutActivation::PushToTalk);
     }
 
     #[test]
@@ -2076,6 +2076,9 @@ mod tests {
         let mut settings = get_default_settings();
         settings.transcribe_accelerator = TranscribeAcceleratorSetting::Gpu;
         settings.transcribe_gpu_device = Some("[\"vulkan\",\"id\",\"0000:01:00.0\"]".into());
+        // LocalVoice starts onboarded; with languages already backfilled only
+        // the GPU migration is under test.
+        settings.spoken_languages = vec!["en".into()];
 
         let raw = serde_json::json!({
             "settings_schema_version": CURRENT_SETTINGS_SCHEMA_VERSION,

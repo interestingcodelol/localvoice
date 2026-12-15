@@ -615,11 +615,7 @@ pub fn tray_tooltip() -> String {
 }
 
 fn version_label() -> String {
-    if cfg!(debug_assertions) {
-        format!("Handy v{} (Dev)", env!("CARGO_PKG_VERSION"))
-    } else {
-        format!("Handy v{}", env!("CARGO_PKG_VERSION"))
-    }
+    format!("LocalVoice v{}", env!("CARGO_PKG_VERSION"))
 }
 
 /// Builds the tray menu and tooltip for the given inputs. Pure with respect
@@ -667,6 +663,19 @@ fn build_menu(app: &AppHandle, inputs: &MenuInputs) -> tauri::Result<(Menu<tauri
 
     // Create common menu items
     let version_label = version_label();
+    let prompt = CheckMenuItem::with_id(
+        app,
+        "prompt_mode",
+        if strings.prompt_mode.is_empty() {
+            "Prompt mode"
+        } else {
+            &strings.prompt_mode
+        },
+        // Turning it off always works; turning it on needs the editor files.
+        !inputs.busy && (crate::localvoice::enabled() || crate::localvoice::editor_available()),
+        crate::localvoice::enabled(),
+        None::<&str>,
+    )?;
     let version_i = MenuItem::with_id(app, "version", &version_label, false, None::<&str>)?;
     let settings_i = MenuItem::with_id(
         app,
@@ -675,11 +684,15 @@ fn build_menu(app: &AppHandle, inputs: &MenuInputs) -> tauri::Result<(Menu<tauri
         true,
         settings_accelerator,
     )?;
-    let check_updates_i = MenuItem::with_id(
+    let save_last = MenuItem::with_id(
         app,
-        "check_updates",
-        &strings.check_updates,
-        inputs.update_checks_enabled,
+        "save_last",
+        if strings.save_last.is_empty() {
+            "Save last prompt"
+        } else {
+            &strings.save_last
+        },
+        true,
         None::<&str>,
     )?;
     let copy_last_transcript_i = MenuItem::with_id(
@@ -698,13 +711,13 @@ fn build_menu(app: &AppHandle, inputs: &MenuInputs) -> tauri::Result<(Menu<tauri
             app,
             &[
                 &version_i,
+                &prompt,
                 &separator()?,
                 &cancel_i,
                 &separator()?,
                 &copy_last_transcript_i,
                 &separator()?,
                 &settings_i,
-                &check_updates_i,
                 &separator()?,
                 &quit_i,
             ],
@@ -739,34 +752,29 @@ fn build_menu(app: &AppHandle, inputs: &MenuInputs) -> tauri::Result<(Menu<tauri
             app,
             &[
                 &version_i,
+                &prompt,
                 &separator()?,
                 &copy_last_transcript_i,
                 &separator()?,
-                &model_submenu,
+                &save_last,
                 &unload_model_i,
                 &separator()?,
                 &settings_i,
-                &check_updates_i,
                 &separator()?,
                 &quit_i,
             ],
         )?;
-        // Right below the model submenu: version, separator, copy, separator, model.
+        let mut slot = 6;
+        if inputs.downloaded_models.len() > 1 {
+            menu.insert(&model_submenu, slot)?;
+            slot += 1;
+        }
+        // Only models with more than one language get a language menu.
         if let Some(language) = &inputs.language {
-            menu.insert(&language_submenu(app, &strings, language)?, 5)?;
+            menu.insert(&language_submenu(app, &strings, language)?, slot)?;
         }
         menu
     };
-
-    // When update checks are forced off (e.g. HANDY_DISABLE_UPDATER, set by
-    // the Nix package), the item is dropped from the menu rather than shown
-    // disabled — it can never do anything in that case, and a disabled item
-    // still shifts every entry below it by one position. A manually-disabled
-    // toggle in Debug Settings keeps the old greyed-out behavior via the
-    // enabled flag.
-    if settings::update_checks_forced_disabled() {
-        menu.remove(&check_updates_i)?;
-    }
 
     // Both layouts start with [version, separator, ...]; slot the warnings in
     // right below the version line so they're the first actionable thing seen.
@@ -850,6 +858,14 @@ pub fn recreate_tray_icon(app: &AppHandle) {
 }
 
 pub fn copy_last_transcript(app: &AppHandle) {
+    if let Ok(original) = crate::localvoice::ORIGINAL.lock() {
+        if let Some(text) = original.as_ref() {
+            if app.clipboard().write_text(text.clone()).is_err() {
+                warn!("Clipboard unavailable");
+            }
+            return;
+        }
+    }
     let history_manager = app.state::<Arc<HistoryManager>>();
     let entry = match history_manager.get_latest_completed_entry() {
         Ok(Some(entry)) => entry,

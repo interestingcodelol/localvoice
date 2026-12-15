@@ -7,6 +7,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Configuration
 const LOCALES_DIR = path.join(__dirname, "..", "src", "i18n", "locales");
 const REFERENCE_LANG = "en";
+const ENGLISH_ONLY_SECTIONS = ["voice"];
 
 type TranslationData = Record<string, unknown>;
 
@@ -103,8 +104,11 @@ function validateTranslations(): void {
     process.exit(1);
   }
 
-  // Get all key paths from reference
-  const referenceKeyPaths = getAllKeyPaths(referenceData);
+  // Get all key paths from reference. LocalVoice's settings window ("voice")
+  // is English-only for now; other locales fall back to English for it.
+  const referenceKeyPaths = getAllKeyPaths(referenceData).filter(
+    (keyPath) => !ENGLISH_ONLY_SECTIONS.includes(keyPath[0]),
+  );
   console.log(`Reference has ${referenceKeyPaths.length} keys\n`);
 
   // Track validation results

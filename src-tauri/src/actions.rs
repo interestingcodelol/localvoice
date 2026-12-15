@@ -62,6 +62,12 @@ fn emit_transcription_complete(
             / crate::audio_toolkit::constants::WHISPER_SAMPLE_RATE as f64,
         wait_seconds: stop_time.elapsed().as_secs_f64(),
     };
+    log::info!(
+        "Delivery outcome={:?} processed_ms={} stop_to_delivery_ms={}",
+        event.outcome,
+        (event.audio_seconds * 1000.0).round(),
+        stop_time.elapsed().as_millis()
+    );
     if let Err(e) = event.emit(app) {
         warn!("Failed to emit transcription complete: {e}");
     }
@@ -468,10 +474,15 @@ pub(crate) async fn process_transcription_output(
 
     if post_process {
         // A reply that's blank once cleaned is no better than none.
-        let outcome = match tokio::time::timeout(
-            POST_PROCESS_TIMEOUT,
-            post_process_transcription(&settings, &final_text),
-        )
+        let outcome = match tokio::time::timeout(POST_PROCESS_TIMEOUT, async {
+            if crate::localvoice::enabled() {
+                crate::localvoice::refine(&final_text, &settings.custom_words)
+                    .await
+                    .map_or(PostProcessOutcome::Failed, PostProcessOutcome::Done)
+            } else {
+                post_process_transcription(&settings, &final_text).await
+            }
+        })
         .await
         {
             Ok(PostProcessOutcome::Done(text)) => non_blank_post_processed_text(text)
@@ -515,6 +526,7 @@ pub(crate) async fn process_transcription_output(
 
 impl ShortcutAction for TranscribeAction {
     fn start(&self, app: &AppHandle, binding_id: &str, _shortcut_str: &str) {
+        crate::localvoice::warm();
         let start_time = Instant::now();
         debug!("TranscribeAction::start called for binding: {}", binding_id);
 
@@ -736,7 +748,8 @@ impl ShortcutAction for TranscribeAction {
         play_feedback_sound(app, SoundType::Stop);
 
         let binding_id = binding_id.to_string(); // Clone binding_id for the async task
-        let post_process = self.post_process;
+        let destination = crate::localvoice::foreground();
+        let post_process = self.post_process || crate::localvoice::enabled();
         let cancel_generation = rm.cancel_generation();
 
         tauri::async_runtime::spawn(async move {
@@ -777,9 +790,18 @@ impl ShortcutAction for TranscribeAction {
                     let file_name = format!("handy-{}.wav", chrono::Utc::now().timestamp());
                     let wav_path = hm.recordings_dir().join(&file_name);
                     let wav_path_for_verify = wav_path.clone();
-                    let samples_for_wav = samples.clone();
+                    let save_history = get_settings(&ah).history_limit > 0;
+                    let samples_for_wav = if save_history {
+                        samples.clone()
+                    } else {
+                        Vec::new()
+                    };
                     let wav_handle = tauri::async_runtime::spawn_blocking(move || {
-                        crate::audio_toolkit::save_wav_file(&wav_path, &samples_for_wav)
+                        if save_history {
+                            crate::audio_toolkit::save_wav_file(&wav_path, &samples_for_wav)
+                        } else {
+                            Ok(())
+                        }
                     });
 
                     // Transcribe concurrently with WAV save: the live decode's
@@ -790,28 +812,29 @@ impl ShortcutAction for TranscribeAction {
                     let transcription_result = tm.transcribe_recording(samples);
 
                     // Await WAV save and verify
-                    let wav_saved = match wav_handle.await {
-                        Ok(Ok(())) => {
-                            match crate::audio_toolkit::verify_wav_file(
-                                &wav_path_for_verify,
-                                sample_count,
-                            ) {
-                                Ok(()) => true,
-                                Err(e) => {
-                                    error!("WAV verification failed: {}", e);
-                                    false
+                    let wav_saved = save_history
+                        && match wav_handle.await {
+                            Ok(Ok(())) => {
+                                match crate::audio_toolkit::verify_wav_file(
+                                    &wav_path_for_verify,
+                                    sample_count,
+                                ) {
+                                    Ok(()) => true,
+                                    Err(e) => {
+                                        error!("WAV verification failed: {}", e);
+                                        false
+                                    }
                                 }
                             }
-                        }
-                        Ok(Err(e)) => {
-                            error!("Failed to save WAV file: {}", e);
-                            false
-                        }
-                        Err(e) => {
-                            error!("WAV save task panicked: {}", e);
-                            false
-                        }
-                    };
+                            Ok(Err(e)) => {
+                                error!("Failed to save WAV file: {}", e);
+                                false
+                            }
+                            Err(e) => {
+                                error!("WAV save task panicked: {}", e);
+                                false
+                            }
+                        };
 
                     if rm.was_cancelled_since(cancel_generation) {
                         debug!("Transcription operation cancelled before output handling");
@@ -857,6 +880,10 @@ impl ShortcutAction for TranscribeAction {
                                 return;
                             }
 
+                            if let Ok(mut last) = crate::localvoice::ORIGINAL.lock() {
+                                *last = Some(transcription.clone());
+                            }
+                            let source_text = transcription.clone();
                             // Save to history if WAV was saved
                             if wav_saved {
                                 if let Err(err) = hm.save_entry(
@@ -913,6 +940,37 @@ impl ShortcutAction for TranscribeAction {
                                         // UI while this paste ran.
                                         let owns_ui =
                                             || RECORDING_SESSION.load(Ordering::SeqCst) == session;
+
+                                        // The user moved to another window while the
+                                        // text was being prepared. Never type into a
+                                        // window they didn't dictate into: keep the
+                                        // result in Recent and say where it went.
+                                        if destination != crate::localvoice::foreground() {
+                                            debug!("Window changed before paste; result kept");
+                                            crate::prompts::remember(
+                                                &ah_clone,
+                                                &source_text,
+                                                &final_text,
+                                            );
+                                            let notice = Notice::new(
+                                                NoticeCode::PasteSkippedFocusChanged,
+                                                NoticeSource::Dictation,
+                                            );
+                                            if owns_ui() {
+                                                notices::raise(&ah_clone, notice);
+                                                set_tray_state(&ah_clone, TrayIconState::Idle);
+                                            } else {
+                                                notices::raise_without_overlay(&ah_clone, notice);
+                                            }
+                                            emit_transcription_complete(
+                                                &ah_clone,
+                                                TranscriptionOutcome::Failed,
+                                                sample_count,
+                                                stop_time,
+                                            );
+                                            return;
+                                        }
+                                        let delivered = final_text.clone();
                                         let (outcome, notice) =
                                             match utils::paste(final_text, ah_clone.clone()) {
                                                 Ok(utils::PasteOutcome::Pasted) => {
@@ -965,6 +1023,11 @@ impl ShortcutAction for TranscribeAction {
                                             }
                                             (false, None) => {}
                                         }
+                                        crate::prompts::remember(
+                                            &ah_clone,
+                                            &source_text,
+                                            &delivered,
+                                        );
                                         if owns_ui() {
                                             set_tray_state(&ah_clone, TrayIconState::Idle);
                                         }

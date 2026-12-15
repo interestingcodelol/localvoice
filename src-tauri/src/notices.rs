@@ -51,6 +51,8 @@ pub enum NoticeCode {
     PostProcessFailed,
     FileTranscriptionFailed,
     FilePostProcessFailed,
+    /// The window changed before the text was ready, so nothing was pasted.
+    PasteSkippedFocusChanged,
 }
 
 impl NoticeCode {
@@ -66,7 +68,9 @@ impl NoticeCode {
             | Self::ModelLoadFailed
             | Self::NoModelSelected
             | Self::FileTranscriptionFailed => NoticeLevel::Error,
-            Self::PostProcessFailed | Self::FilePostProcessFailed => NoticeLevel::Warning,
+            Self::PostProcessFailed
+            | Self::FilePostProcessFailed
+            | Self::PasteSkippedFocusChanged => NoticeLevel::Warning,
         }
     }
 
@@ -85,6 +89,7 @@ impl NoticeCode {
             Self::PostProcessFailed => &strings.post_process_failed_title,
             Self::FileTranscriptionFailed => &strings.file_transcription_failed_title,
             Self::FilePostProcessFailed => &strings.file_post_process_failed_title,
+            Self::PasteSkippedFocusChanged => &strings.paste_skipped_title,
         }
     }
 }
@@ -258,6 +263,14 @@ mod tests {
                 dictation(NoticeCode::PostProcessFailed),
                 file(NoticeCode::FileTranscriptionFailed),
             ]
+        );
+    }
+
+    #[test]
+    fn skipped_paste_is_a_warning() {
+        assert_eq!(
+            NoticeCode::PasteSkippedFocusChanged.level(),
+            NoticeLevel::Warning
         );
     }
 

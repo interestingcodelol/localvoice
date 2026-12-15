@@ -604,7 +604,14 @@ impl TranscriptionManager {
             Some(index) => (Backend::Auto, DeviceSelector::Index(index)),
             None => {
                 let settings = get_settings(&self.app_handle);
-                let accelerator = settings.transcribe_accelerator;
+                let accelerator = if settings.transcribe_accelerator
+                    == TranscribeAcceleratorSetting::Auto
+                    && crate::localvoice::gpu_busy()
+                {
+                    TranscribeAcceleratorSetting::Cpu
+                } else {
+                    settings.transcribe_accelerator
+                };
                 match resolve_gpu_device(accelerator, settings.transcribe_gpu_device.as_deref()) {
                     // Backend::Auto accepts an exact GPU device.
                     Some(key) => (Backend::Auto, DeviceSelector::Key(key)),
@@ -1430,10 +1437,16 @@ fn agreed_language(transcripts: &[Transcript]) -> Option<String> {
         .filter(|first| detected.all(|language| language.as_ref() == Some(first)))
 }
 
+// Limit only the live overlay payload. Final output uses the complete engine result.
+fn preview_tail(text: &str) -> &str {
+    let start = text.char_indices().rev().nth(127).map_or(0, |(i, _)| i);
+    &text[start..]
+}
+
 fn emit_stream_text(app_handle: &AppHandle, committed: &str, tentative: &str) {
     let _ = StreamTextEvent {
-        committed: committed.to_string(),
-        tentative: tentative.to_string(),
+        committed: preview_tail(committed).to_string(),
+        tentative: preview_tail(tentative).to_string(),
     }
     .emit(app_handle);
 }
@@ -1741,7 +1754,7 @@ fn post_process_transcription_text(
         let text = normalize_transcription_output(&without_fillers);
         // Short, wordless clips often come back as just "." or "?".
         if text.chars().any(char::is_alphanumeric) {
-            text
+            crate::localvoice::spell_custom_words(text, &settings.custom_words)
         } else {
             String::new()
         }
@@ -2002,6 +2015,15 @@ pub fn get_available_accelerators(tm: &TranscriptionManager) -> AvailableAcceler
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preview_tail_limits_long_unicode_without_touching_original() {
+        let raw = "?".repeat(8000) + " done";
+        let preview = preview_tail(&raw);
+        assert_eq!(preview.chars().count(), 128);
+        assert!(preview.ends_with(" done"));
+        assert_eq!(raw.chars().count(), 8005);
+        assert_eq!(preview_tail("short"), "short");
+    }
 
     fn languages(codes: &[&str]) -> Vec<String> {
         codes.iter().map(|code| (*code).to_string()).collect()

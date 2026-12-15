@@ -1,10 +1,11 @@
 // Prevents additional console window on Windows in release, DO NOT REMOVE!!
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 use clap::Parser;
 use handy_app_lib::CliArgs;
 
 fn main() {
+    std::env::set_var("HANDY_DISABLE_UPDATER", "1");
     // Let users pick GTK's display backend even inside the AppImage, whose
     // launch hook forces GDK_BACKEND=x11 over the user's own value (#1729,
     // #2034; hook workaround for tauri-apps/tauri#8541). Runs first so GTK

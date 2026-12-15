@@ -45,3 +45,7 @@ result
 
 # Python bytecode (scripts/)
 __pycache__/
+
+# LocalVoice
+brand-build/
+ui-screenshots/

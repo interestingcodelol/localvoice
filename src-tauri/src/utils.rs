@@ -12,18 +12,12 @@ pub use crate::clipboard::*;
 pub use crate::overlay::*;
 pub use crate::tray::*;
 
-/// Preserve diagnostic text in development builds, but redact it in releases.
-/// Do not use for secrets such as API keys, which must always be redacted.
-pub fn redact_text(text: &str) -> &str {
-    if cfg!(debug_assertions) {
-        text
-    } else {
-        "[REDACTED]"
-    }
+pub fn redact_text(_: &str) -> &str {
+    "[REDACTED]"
 }
 
 /// Main window's opening and minimum page size, in logical pixels.
-pub const MAIN_WINDOW_SIZE: (f64, f64) = (720.0, 600.0);
+pub const MAIN_WINDOW_SIZE: (f64, f64) = (510.0, 524.0);
 
 /// Title bar height in logical pixels (macOS draws it inside the inner size).
 /// Call on the main thread.

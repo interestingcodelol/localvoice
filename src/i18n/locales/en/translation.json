@@ -1,7 +1,70 @@
 {
+  "voice": {
+    "name": "LocalVoice",
+    "local": "On device",
+    "hold": "Hold to talk",
+    "release": "Release to paste. Esc cancels.",
+    "mode": "Voice mode",
+    "dictate": "Dictate",
+    "prompt": "Prompt",
+    "dictateHint": "Paste my words as I speak them.",
+    "promptHint": "Tidy my thoughts into a prompt while keeping my voice.",
+    "mic": "Microphone",
+    "default": "System default",
+    "preview": "Show live words",
+    "startup": "Start with Windows",
+    "words": "Custom words",
+    "wordHint": "Separate names and technical terms with commas.",
+    "save": "Save words",
+    "error": "Could not apply settings. Finish dictating and try again.",
+    "access": "Microphone privacy",
+    "dismiss": "Dismiss",
+    "library": "Prompts",
+    "back": "Settings",
+    "recent": "Recent",
+    "saved": "Saved",
+    "clear": "Clear recent",
+    "clearConfirm": "Confirm clear",
+    "emptyRecent": "Your last 10 results appear here. No audio is saved.",
+    "emptySaved": "Save a recent result or add a prompt of your own.",
+    "recentHint": "Last 10 results on this PC",
+    "new": "New prompt",
+    "copy": "Copy",
+    "copied": "Copied",
+    "edit": "Edit",
+    "polish": "Make prompt",
+    "working": "Editing locally...",
+    "savePrompt": "Save",
+    "update": "Save changes",
+    "original": "Original",
+    "result": "Result",
+    "suggestion": "Suggestion",
+    "title": "Name (optional)",
+    "body": "Prompt text",
+    "delete": "Delete",
+    "confirm": "Confirm delete",
+    "cancel": "Cancel",
+    "unchanged": "No safe rewrite available. Your text is unchanged.",
+    "storage": "Could not complete that action. Check for a duplicate or try again.",
+    "noLast": "No recent result to save.",
+    "find": "Search prompts",
+    "change": "Change",
+    "pressKeys": "Press the new shortcut…",
+    "reset": "Reset",
+    "shortcutFailed": "That shortcut could not be set. Try another.",
+    "model": "Speech model",
+    "modelMissing": "Download the speech model once to start dictating. It runs on this PC; audio never leaves it.",
+    "download": "Download ({{size}})",
+    "downloading": "Downloading… {{percent}}%",
+    "cancelDownload": "Cancel",
+    "downloadFailed": "Download failed. Check your connection and try again.",
+    "editorMissing": "Prompt mode needs a local editor model. Put llama-server and editor.gguf in this folder, then reopen settings:",
+    "editorBusy": "Finish dictating, then try again."
+  },
   "tray": {
+    "promptMode": "Prompt mode",
+    "saveLast": "Save last prompt",
     "settings": "Settings...",
-    "checkUpdates": "Check for Updates...",
     "copyLastTranscript": "Copy Last Transcript",
     "unloadModel": "Unload Model",
     "model": "Model",
@@ -25,7 +88,7 @@
     "customModelDescription": "Not officially supported",
     "migration": {
       "title": "Your models need an update",
-      "description": "Handy now uses a newer kind of model. Download the new version to keep transcribing. Old versions will be removed.",
+      "description": "LocalVoice now uses a newer kind of model. Download the new version to keep transcribing. Old versions will be removed.",
       "replaces": "Replaces {{name}}",
       "oldFormat": "Old format",
       "failed": "Download failed",
@@ -62,11 +125,11 @@
     "permissions": {
       "microphone": {
         "name": "Microphone",
-        "why": "So Handy can hear you. Audio is turned into text on this computer and never uploaded."
+        "why": "So LocalVoice can hear you. Audio is turned into text on this computer and never uploaded."
       },
       "accessibility": {
         "name": "Accessibility",
-        "why": "So your shortcut works in every app, and Handy can type the text where your cursor is."
+        "why": "So your shortcut works in every app, and LocalVoice can type the text where your cursor is."
       },
       "errors": {
         "checkFailed": "Failed to check permissions. Please try again.",
@@ -80,12 +143,12 @@
       "openSettings": "Open settings",
       "allowed": "Allowed",
       "waiting": "Waiting",
-      "turnOnMac": "Turn on Handy in System Settings, then come back here.",
+      "turnOnMac": "Turn on LocalVoice in System Settings, then come back here.",
       "turnOnWindows": "Turn on microphone access in Windows Settings, then come back here.",
       "hintBoth": "Allow both to continue",
       "hintMicrophone": "Allow the microphone to continue",
       "welcomeBack": "Welcome back. Picking up where you left off.",
-      "relaunch": "Shortcut not responding after this? <relaunch>Relaunch Handy</relaunch> and you'll land right back here."
+      "relaunch": "Shortcut not responding after this? <relaunch>Relaunch LocalVoice</relaunch> and you'll land right back here."
     },
     "shell": {
       "back": "Back",
@@ -96,11 +159,11 @@
       "title": "Speak instead of typing, in any app",
       "subtitle": "Pick the languages you will dictate in",
       "languagesLabel": "Languages",
-      "noMatch": "No language matches “{{query}}”. Handy's models cover about 100 languages; more are in settings.",
+      "noMatch": "No language matches “{{query}}”. LocalVoice's models cover about 100 languages; more are in settings.",
       "appLanguage": "App language",
       "menusIn": "Menus in <b>{{language}}</b>",
       "chinese": {
-        "question": "You speak {{languages}}. Which characters should Handy write?",
+        "question": "You speak {{languages}}. Which characters should LocalVoice write?",
         "label": "Chinese characters",
         "zh-Hans": "Simplified",
         "zh-Hant": "Taiwan",
@@ -170,7 +233,7 @@
     },
     "try": {
       "title": "Give it a try!",
-      "subtitle": "Handy's in the corner to help walk you through it",
+      "subtitle": "LocalVoice's in the corner to help walk you through it",
       "noteLabel": "Note",
       "placeholder": "New note",
       "hold": "Hold <keys/> and talk.",
@@ -198,14 +261,14 @@
     },
     "done": {
       "title": "You're all set",
-      "subMac": "Handy's in your menu bar now. Hold or tap <keys/> in any app to talk.",
-      "subTray": "Handy's in your system tray now. Hold or tap <keys/> in any app to talk.",
+      "subMac": "LocalVoice's in your menu bar now. Hold or tap <keys/> in any app to talk.",
+      "subTray": "LocalVoice's in your system tray now. Hold or tap <keys/> in any app to talk.",
       "hint": "You can change these later in Settings",
       "highFiveLabel": "High five",
-      "atLogin": "Start Handy when I log in",
+      "atLogin": "Start LocalVoice when I log in",
       "finish": "Done",
       "panel": {
-        "name": "Handy",
+        "name": "LocalVoice",
         "ready": "Ready",
         "languages": "Languages",
         "model": "Speech model",
@@ -330,7 +393,7 @@
     "general": {
       "title": "General",
       "shortcut": {
-        "title": "Handy Shortcuts",
+        "title": "LocalVoice Shortcuts",
         "description": "Configure keyboard shortcuts to trigger speech-to-text recording",
         "loading": "Loading shortcuts...",
         "none": "No shortcuts configured",
@@ -372,7 +435,7 @@
       },
       "preferredLanguages": {
         "title": "Preferred Languages",
-        "description": "The languages you speak. Handy uses them to recommend models.",
+        "description": "The languages you speak. LocalVoice uses them to recommend models.",
         "noMatch": "No language matches “{{query}}”",
         "weak": "No model recognizes {{languages}} well yet."
       },
@@ -399,17 +462,17 @@
         "fits": "For your languages",
         "untested": "Untested"
       },
-      "untestedNote": "Not tested with Handy. They may be slower or make more mistakes.",
+      "untestedNote": "Not tested with LocalVoice. They may be slower or make more mistakes.",
       "untestedHidden_one": "{{count}} more model isn’t tuned for dictation. Search to find it.",
       "untestedHidden_other": "{{count}} more models aren’t tuned for dictation. Search to find one.",
-      "emptyYours": "No models yet. Pick one below: it downloads, then Handy uses it.",
+      "emptyYours": "No models yet. Pick one below: it downloads, then LocalVoice uses it.",
       "showMore": "Show {{count}} more",
       "showFewer": "Show fewer",
       "download": "Download and use",
       "downloadingThenUse": "{{percent}}% of {{total}}, then switches",
       "loading": "Loading…",
       "deleteAsk": "Delete {{name}}? It frees {{size}}.",
-      "deleteAskActive": "Delete {{name}}? Handy can’t transcribe until you pick another.",
+      "deleteAskActive": "Delete {{name}}? LocalVoice can’t transcribe until you pick another.",
       "cancel": "Cancel",
       "deleteModel": "Delete {{name}}",
       "cancelDownload": "Stop downloading {{name}}",
@@ -423,14 +486,14 @@
         "marks": "? hasn’t been measured yet. — doesn’t hear that language."
       },
       "retiredNotice": {
-        "title": "Old models no longer work with Handy",
+        "title": "Old models no longer work with LocalVoice",
         "description": "They're taking up {{size}} on your computer.",
         "delete": "Delete models",
         "deleteFailed": "Some old models couldn't be deleted. Check the log for details."
       },
       "rescan": {
         "label": "Rescan",
-        "tooltip": "Rescan for models added to the models folder or Hugging Face cache outside Handy"
+        "tooltip": "Rescan for models added to the models folder or Hugging Face cache outside LocalVoice"
       }
     },
     "languages": {
@@ -497,16 +560,16 @@
       "startHidden": {
         "label": "Start Hidden",
         "description": "Launch without opening the window.",
-        "needsTray": "Needs the tray icon. Without it, closing the window quits Handy."
+        "needsTray": "Needs the tray icon. Without it, closing the window quits LocalVoice."
       },
       "autostart": {
         "label": "Launch on Startup",
-        "description": "Automatically start Handy when you log in to your computer."
+        "description": "Automatically start LocalVoice when you log in to your computer."
       },
       "showTrayIcon": {
         "label": "Show Tray Icon",
-        "description": "Display the Handy icon in the system tray. When it's off, closing the window quits Handy.",
-        "descriptionMacos": "Display the Handy icon in the menu bar. When it's off, Handy stays in the Dock."
+        "description": "Display the LocalVoice icon in the system tray. When it's off, closing the window quits LocalVoice.",
+        "descriptionMacos": "Display the LocalVoice icon in the menu bar. When it's off, LocalVoice stays in the Dock."
       },
       "overlay": {
         "style": {
@@ -743,7 +806,7 @@
       },
       "updateChecks": {
         "label": "Check for Updates",
-        "description": "Automatically check for new versions of Handy",
+        "description": "Automatically check for new versions of LocalVoice",
         "lockedDescription": "Disabled by system configuration (HANDY_DISABLE_UPDATER)"
       },
       "whatsNewPreview": {
@@ -849,7 +912,7 @@
       },
       "keyboardDiagnostic": {
         "title": "Keyboard Diagnostic",
-        "description": "Checks whether keyboard events reach Handy. Only event counts are recorded — never which keys you press.",
+        "description": "Checks whether keyboard events reach LocalVoice. Only event counts are recorded — never which keys you press.",
         "run": "Run 10s diagnostic",
         "running": "Listening… press your shortcut a few times (e.g. Option+Space)",
         "secureInputLabel": "Secure Input",
@@ -863,7 +926,7 @@
         "mouse": "Mouse",
         "verdictBlocked": "Secure Input is blocking key events — keyed shortcuts cannot work until it is resolved.",
         "verdictSuspicious": "Modifier events arrived but no key events — something is suppressing keys even though Secure Input reports disabled. Please report this on GitHub.",
-        "verdictOk": "Key events are reaching Handy normally.",
+        "verdictOk": "Key events are reaching LocalVoice normally.",
         "verdictNoEvents": "No events captured — did you press any keys during the test?",
         "failed": "Diagnostic failed: {{error}}"
       }
@@ -872,24 +935,24 @@
       "title": "About",
       "version": {
         "title": "Version",
-        "description": "Current version of Handy"
+        "description": "Current version of LocalVoice"
       },
       "whatsNewUpdates": {
         "label": "Show What's New",
-        "description": "Show release notes after Handy updates"
+        "description": "Show release notes after LocalVoice updates"
       },
       "appDataDirectory": {
         "title": "App Data Directory",
-        "description": "Location where Handy stores its data"
+        "description": "Location where LocalVoice stores its data"
       },
       "sourceCode": {
         "title": "Source Code",
-        "description": "View source code and contribute",
-        "button": "View on GitHub"
+        "description": "LocalVoice is a local fork of Handy, released under the MIT license.",
+        "button": "View upstream"
       },
       "supportDevelopment": {
         "title": "Support Development",
-        "description": "Help us continue building Handy",
+        "description": "Help us continue building LocalVoice",
         "button": "Donate"
       },
       "acknowledgments": {
@@ -897,7 +960,7 @@
         "ggml": {
           "title": "ggml",
           "description": "High-performance tensor library for on-device machine learning inference",
-          "details": "Handy's local speech-to-text is built on transcribe.cpp and ggml. Thanks to the amazing work by Georgi Gerganov and contributors."
+          "details": "LocalVoice's local speech-to-text is built on transcribe.cpp and ggml. Thanks to the amazing work by Georgi Gerganov and contributors."
         }
       }
     }
@@ -918,7 +981,7 @@
     "portableUpdateBrowseButton": "Open GitHub Releases"
   },
   "whatsNew": {
-    "title": "New in Handy v{{version}}"
+    "title": "New in LocalVoice v{{version}}"
   },
   "common": {
     "playbackPosition": "Playback position",
@@ -945,7 +1008,7 @@
     "microphoneSilentTitle": "Microphone Is Silent",
     "microphoneSilent": "Your microphone sent only silence. Check that it isn't muted, or choose a different microphone in Settings.",
     "recordingFailedTitle": "Failed to Start Recording",
-    "modelLoadFailed": "Handy couldn't load this model. Try again or choose a different one.",
+    "modelLoadFailed": "LocalVoice couldn't load this model. Try again or choose a different one.",
     "modelLoadFailedTitle": "Failed to Load Model",
     "noModelSelected": "Download or select a model in Settings > Models.",
     "noModelSelectedTitle": "No Model Selected",
@@ -953,13 +1016,15 @@
     "pasteFailedTitle": "Failed to Paste Text",
     "pasteFailed": "Text could not be pasted into the active application.",
     "pasteBlockedElevatedTitle": "Can't Paste into Admin Apps",
-    "pasteBlockedElevated": "The active application is running as administrator, so Handy can't paste into it. You can copy the transcript from History.",
+    "pasteBlockedElevated": "The active application is running as administrator, so LocalVoice can't paste into it. You can copy the transcript from History.",
     "postProcessFailedTitle": "Pasted Without Post-Processing",
     "postProcessFailed": "Post Process didn't finish, so the transcript was pasted as is.",
     "filePostProcessFailedTitle": "Transcribed Without Post-Processing",
     "filePostProcessFailed": "Post Process didn't finish, so the transcript was saved as is.",
     "fileTranscriptionFailedTitle": "File Transcription Failed",
-    "transcriptionFailedTitle": "Transcription Failed"
+    "transcriptionFailedTitle": "Transcription Failed",
+    "pasteSkippedTitle": "Not Pasted: Window Changed",
+    "pasteSkipped": "You switched windows before the text was ready, so nothing was typed. Find it in Prompts > Recent or use Copy Last Transcript in the tray."
   },
   "notices": {
     "errorOne": "{{n}} error",
@@ -970,11 +1035,11 @@
   },
   "appLanguage": {
     "title": "Application Language",
-    "description": "Change the language of the Handy interface"
+    "description": "Change the language of the LocalVoice interface"
   },
   "theme": {
     "title": "Application Theme",
-    "description": "Choose whether Handy follows your system theme or stays light or dark",
+    "description": "Choose whether LocalVoice follows your system theme or stays light or dark",
     "options": {
       "system": "System",
       "light": "Light",
@@ -982,6 +1047,7 @@
     }
   },
   "overlay": {
+    "listening": "Listening…",
     "transcribing": "Transcribing...",
     "processing": "Processing...",
     "loadingModel": "Loading model..."
@@ -994,7 +1060,6 @@
     "recorderBlockedWithCulprit": "{{name}} may be blocking shortcut changes",
     "recorderBlockedNoCulprit": "macOS is temporarily blocking shortcut changes",
     "learnMore": "How to fix",
-    "recorderBlocked": "Can't record shortcuts right now — macOS Secure Input is blocking key events. Resolve the Secure Input warning first.",
-    "dismiss": "Dismiss"
+    "recorderBlocked": "Can't record shortcuts right now — macOS Secure Input is blocking key events. Resolve the Secure Input warning first."
   }
 }

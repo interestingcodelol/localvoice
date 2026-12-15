@@ -198,9 +198,10 @@ impl HandyKeysState {
         binding_to_hotkey.insert(binding_id.to_string(), id);
         hotkey_to_binding.insert(id, (binding_id.to_string(), hotkey_string.to_string()));
 
-        debug!(
+        log::info!(
             "Registered handy-keys shortcut: {} -> {:?}",
-            binding_id, hotkey
+            binding_id,
+            hotkey
         );
         Ok(())
     }

@@ -9,23 +9,36 @@ import {
   updateDocumentLanguage,
 } from "@/lib/utils/rtl";
 
-// Auto-discover translation files using Vite's glob import
-const localeModules = import.meta.glob<{ default: Record<string, unknown> }>(
-  "./locales/*/translation.json",
-  { eager: true },
-);
+import english from "./locales/en/translation.json";
+import type { BackendModule } from "i18next";
 
-// Build resources from discovered locale files
-const resources: Record<string, { translation: Record<string, unknown> }> = {};
-for (const [path, module] of Object.entries(localeModules)) {
-  const langCode = path.match(/\.\/locales\/(.+)\/translation\.json/)?.[1];
-  if (langCode) {
-    resources[langCode] = { translation: module.default };
-  }
-}
+// Only parse the active language in each WebView. English is always available.
+const localeModules = import.meta.glob<{ default: Record<string, unknown> }>([
+  "./locales/*/translation.json",
+  "!./locales/en/translation.json",
+]);
+const resources = { en: { translation: english } };
+const backend: BackendModule = {
+  type: "backend",
+  init: () => {},
+  read(language, _namespace, done) {
+    const load = localeModules[`./locales/${language}/translation.json`];
+    if (!load) {
+      done(null, {});
+      return;
+    }
+    load()
+      .then((module) => done(null, module.default))
+      .catch((error) => done(error, false));
+  },
+};
+const codes = [
+  "en",
+  ...Object.keys(localeModules).map((path) => path.split("/")[2]),
+];
 
 // Build supported languages list from discovered locales + metadata
-export const SUPPORTED_LANGUAGES = Object.keys(resources)
+export const SUPPORTED_LANGUAGES = codes
   .map((code) => {
     const meta = LANGUAGE_METADATA[code];
     if (!meta) {
@@ -87,17 +100,21 @@ export const getSupportedLanguage = (
 
 // Initialize i18n with English as default
 // Language will be synced from settings after init
-i18n.use(initReactI18next).init({
-  resources,
-  lng: "en",
-  fallbackLng: "en",
-  interpolation: {
-    escapeValue: false, // React already escapes values
-  },
-  react: {
-    useSuspense: false, // Disable suspense for SSR compatibility
-  },
-});
+i18n
+  .use(backend)
+  .use(initReactI18next)
+  .init({
+    partialBundledLanguages: true,
+    resources,
+    lng: "en",
+    fallbackLng: "en",
+    interpolation: {
+      escapeValue: false, // React already escapes values
+    },
+    react: {
+      useSuspense: false, // Disable suspense for SSR compatibility
+    },
+  });
 
 // Sync language from app settings
 export const syncLanguageFromSettings = async () => {

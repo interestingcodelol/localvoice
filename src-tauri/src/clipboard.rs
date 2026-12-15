@@ -63,8 +63,14 @@ fn write_text_to_clipboard(app_handle: &AppHandle, text: &str) -> Result<(), Str
 fn finish_clipboard_paste(
     paste_result: Result<(), String>,
     paste_delay_after_ms: u64,
+    keep_transcript: bool,
     restore_clipboard: impl FnOnce(),
 ) -> Result<(), String> {
+    // The transcript is already on the clipboard. Avoid restoring the old value
+    // and writing it back again when the user wants the transcript to stay.
+    if keep_transcript && paste_result.is_ok() {
+        return Ok(());
+    }
     std::thread::sleep(Duration::from_millis(paste_delay_after_ms));
     restore_clipboard();
     paste_result
@@ -77,7 +83,9 @@ fn paste_via_clipboard(
     paste_method: &PasteMethod,
     paste_delay_ms: u64,
     paste_delay_after_ms: u64,
+    keep_transcript: bool,
 ) -> Result<(), String> {
+    let destination = crate::localvoice::foreground();
     let clipboard = app_handle.clipboard();
     let saved_text = clipboard.read_text().ok().filter(|t| !t.is_empty());
     // Only probe for an image when there is no text to restore. Text is by far the
@@ -130,20 +138,25 @@ fn paste_via_clipboard(
         // Fall back to enigo if no native tool handled it
         if !key_combo_sent {
             let paste_method = *paste_method;
-            with_enigo(app_handle, move |enigo| match paste_method {
-                // The legacy path cannot detect a mistimed chord, so it keeps the
-                // conservative 100ms modifier hold.
-                PasteMethod::CtrlV => input::send_paste_ctrl_v(enigo, 100),
-                PasteMethod::CtrlShiftV => input::send_paste_ctrl_shift_v(enigo, 100),
-                PasteMethod::ShiftInsert => input::send_paste_shift_insert(enigo, 100),
-                _ => Err("Invalid paste method for clipboard paste".into()),
+            with_enigo(app_handle, move |enigo| {
+                if destination != crate::localvoice::foreground() {
+                    return Err("Focus changed before paste".to_string());
+                }
+                match paste_method {
+                    // The legacy path cannot detect a mistimed chord, so it keeps the
+                    // conservative 100ms modifier hold.
+                    PasteMethod::CtrlV => input::send_paste_ctrl_v(enigo, 100),
+                    PasteMethod::CtrlShiftV => input::send_paste_ctrl_shift_v(enigo, 100),
+                    PasteMethod::ShiftInsert => input::send_paste_shift_insert(enigo, 100),
+                    _ => Err("Invalid paste method for clipboard paste".into()),
+                }
             })?;
         }
 
         Ok(())
     })();
 
-    finish_clipboard_paste(paste_result, paste_delay_after_ms, || {
+    finish_clipboard_paste(paste_result, paste_delay_after_ms, keep_transcript, || {
         // Restore original clipboard content even when key injection failed.
         // Text takes priority so this path stays identical to the previous behavior;
         // an image is only restored when the clipboard held no text at all, which is
@@ -985,13 +998,20 @@ fn paste_as_configured(
                     }
                 }
             }
+            let keep_transcript = cfg!(windows)
+                && !settings.auto_submit
+                && settings.clipboard_handling == ClipboardHandling::CopyToClipboard;
             paste_via_clipboard(
                 &text,
                 &app_handle,
                 &paste_method,
                 paste_delay_ms,
                 paste_delay_after_ms,
-            )?
+                keep_transcript,
+            )?;
+            if keep_transcript {
+                return Ok(());
+            }
         }
         PasteMethod::ExternalScript => {
             let script_path = settings
@@ -1025,6 +1045,15 @@ fn paste_as_configured(
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn successful_copy_keeps_clipboard_but_restore_mode_still_restores() {
+        for keep in [true, false] {
+            let restored = Cell::new(false);
+            assert!(finish_clipboard_paste(Ok(()), 0, keep, || restored.set(true)).is_ok());
+            assert_eq!(restored.get(), !keep);
+        }
+    }
 
     #[cfg(target_os = "linux")]
     const YDOTOOL_0_1_8_HELP: &str = r#"
@@ -1143,7 +1172,7 @@ e.g. 28:1 28:0 means pressing on the Enter button on a standard US keyboard.
     #[test]
     fn clipboard_is_restored_before_key_injection_error_is_returned() {
         let restored = Cell::new(false);
-        let result = finish_clipboard_paste(Err("input failed".into()), 0, || {
+        let result = finish_clipboard_paste(Err("input failed".into()), 0, true, || {
             restored.set(true);
         });
 

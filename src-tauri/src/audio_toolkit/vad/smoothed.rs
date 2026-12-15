@@ -119,6 +119,17 @@ impl VoiceActivityDetector for SmoothedVad {
         }
     }
 
+    fn take_voiced_tail(&mut self) -> Vec<f32> {
+        let mut tail = Vec::new();
+        if self.onset_counter > 0 {
+            for frame in self.frame_buffer.iter_mut().filter(|f| !f.emitted) {
+                tail.extend_from_slice(&frame.samples);
+                frame.emitted = true;
+            }
+        }
+        tail
+    }
+
     fn frame_samples(&self) -> usize {
         self.inner_vad.frame_samples()
     }
@@ -202,6 +213,15 @@ mod tests {
         SmoothedVad::new(Box::new(ScriptedVad::new(script)), 3, 2, onset_frames)
     }
 
+    #[test]
+    fn release_keeps_final_onset_once_and_never_adds_silence_alone() {
+        let mut vad = smoothed(&[false, true], 2);
+        vad.push_frame(&frame(0.)).unwrap();
+        assert!(vad.take_voiced_tail().is_empty());
+        vad.push_frame(&frame(0.9)).unwrap();
+        assert_eq!(vad.take_voiced_tail(), [frame(0.), frame(0.9)].concat());
+        assert!(vad.take_voiced_tail().is_empty());
+    }
     #[test]
     fn tail_report_counts_withheld_onset_tail() {
         // One voiced frame at the end: onset (2 frames) never confirms, so

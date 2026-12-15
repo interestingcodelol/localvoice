@@ -2,8 +2,16 @@ use clap::Parser;
 use std::path::PathBuf;
 
 #[derive(Parser, Debug, Clone, Default)]
-#[command(name = "handy", about = "Handy - Speech to Text")]
+#[command(name = "localvoice", about = "LocalVoice - Speech to Text")]
 pub struct CliArgs {
+    #[arg(long, hide = true)]
+    pub quit_if_idle: bool,
+    /// Replay a WAV at speech speed to measure release to finalized text.
+    #[arg(long, requires = "transcribe_file")]
+    pub replay_live: bool,
+    /// Apply the real streaming microphone filter to a WAV without opening a mic.
+    #[arg(long, requires = "transcribe_file")]
+    pub capture_filter: bool,
     /// Start with the main window hidden
     #[arg(long)]
     pub start_hidden: bool,
@@ -13,17 +21,17 @@ pub struct CliArgs {
     pub no_tray: bool,
 
     /// Toggle transcription on/off (sent to the running instance, or starts
-    /// recording once Handy has launched)
+    /// recording once LocalVoice has launched)
     #[arg(long)]
     pub toggle_transcription: bool,
 
     /// Toggle transcription with post-processing on/off (sent to the running
-    /// instance, or starts recording once Handy has launched)
+    /// instance, or starts recording once LocalVoice has launched)
     #[arg(long)]
     pub toggle_post_process: bool,
 
     /// Cancel the current operation (sent to the running instance; does
-    /// nothing if Handy isn't running yet)
+    /// nothing if LocalVoice isn't running yet)
     #[arg(long)]
     pub cancel: bool,
 

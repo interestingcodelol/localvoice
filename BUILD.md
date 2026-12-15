@@ -75,8 +75,8 @@ This guide covers how to set up the development environment and build Handy from
 ### 1. Clone the Repository
 
 ```bash
-git clone git@github.com:cjpais/Handy.git
-cd Handy
+git clone https://github.com/interestingcodelol/localvoice.git
+cd localvoice
 ```
 
 ### 2. Install Dependencies

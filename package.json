@@ -1,5 +1,5 @@
 {
-  "name": "handy-app",
+  "name": "localvoice",
   "private": true,
   "version": "0.10.3",
   "type": "module",
@@ -24,7 +24,8 @@
     "check:catalog": "bun scripts/sync-catalog.ts --check",
     "build:cjk-font": "bun scripts/build-cjk-font.ts",
     "check:cjk-font": "bun scripts/build-cjk-font.ts --check",
-    "postinstall": "bun scripts/check-nix-deps.ts"
+    "check:ui": "node scripts/check-ui.mjs",
+    "brand": "node scripts/brand.mjs"
   },
   "dependencies": {
     "@handy-computer/models": "0.5.0",

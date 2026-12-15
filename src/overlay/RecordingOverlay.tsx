@@ -59,9 +59,6 @@ const RecordingOverlay: React.FC = () => {
   const [modelLoading, setModelLoading] = useState(false);
   const [modelLoadSlow, setModelLoadSlow] = useState(false);
   const modelLoadTimerRef = useRef<ReturnType<typeof setTimeout>>();
-  // Latched per Live session: once the loading notice has opened the panel, keep
-  // it open after the load so it doesn't collapse and reopen when text arrives.
-  const [loadNoticeShown, setLoadNoticeShown] = useState(false);
   const [levels, setLevels] = useState<number[]>(Array(WAVE_BARS).fill(0));
   const [streamText, setStreamText] = useState<StreamTextEvent>({
     committed: "",
@@ -73,23 +70,14 @@ const RecordingOverlay: React.FC = () => {
   // Bumped on each new streaming session so the Live card remounts fresh (replays
   // the pop-in, and never animates in from the previous panel's open size).
   const [session, setSession] = useState(0);
-  // Overlay placement (top vs bottom of the screen). The Live panel grows downward
-  // from a top overlay (oldest line under the pill) and upward from a bottom one.
   const [position, setPosition] = useState<"top" | "bottom">("bottom");
-  // True once live text overflows the cap. A top overlay fades its top edge only
-  // while overflowing, so the resting first line stays crisp flush under the pill.
-  const [overflowing, setOverflowing] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [noticeWidth, setNoticeWidth] = useState<number>();
   const noticeProbeRef = useRef<HTMLSpanElement>(null);
   const fadeTimerRef = useRef<ReturnType<typeof setTimeout>>();
 
   const smoothedLevelsRef = useRef<number[]>(Array(16).fill(0));
-  // Live-text scroll-back: the text region "sticks" to the newest line while the
-  // user is at the bottom; if they scroll up to read history, auto-follow pauses
-  // until they scroll back down.
-  const capRef = useRef<HTMLDivElement>(null);
-  const pinnedRef = useRef(true);
+  const preview = useRef<HTMLSpanElement>(null);
   const direction = getLanguageDirection(i18n.language);
 
   useEffect(() => {
@@ -131,7 +119,6 @@ const RecordingOverlay: React.FC = () => {
           setPhase("listening");
           setWorkKind("transcribing");
           setElapsed(0);
-          setLoadNoticeShown(false);
           setSession((s) => s + 1); // remount the card fresh for this session
         }
         setIsVisible(true);
@@ -227,27 +214,28 @@ const RecordingOverlay: React.FC = () => {
     return () => clearInterval(id);
   }, [state, isVisible, captureReady]);
 
-  // Stick to the bottom as text streams in — but only while pinned, so a user who
-  // has scrolled up to read history isn't yanked back down by the next chunk.
+  // Only the preview is bounded. The native transcript and paste stay complete.
+  // Counted in code points so an emoji or other astral character at the cut
+  // is never split into a lone surrogate.
+  const last = (text: string) => Array.from(text).slice(-128).join("");
+  const tail = last(
+    [last(streamText.committed), last(streamText.tentative)]
+      .filter(Boolean)
+      .join(" ")
+      .trim(),
+  );
   useLayoutEffect(() => {
-    const el = capRef.current;
+    const el = preview.current;
     if (!el) return;
-    // Fade the top edge only once text actually overflows the cap.
-    setOverflowing(el.scrollHeight > el.clientHeight + 1);
-    if (pinnedRef.current) el.scrollTop = el.scrollHeight;
-  }, [streamText]);
-
-  // `session` re-runs this when a new Live session starts mid-load (e.g. a
-  // retry during a cold load), since the reset doesn't change the other deps.
-  useEffect(() => {
-    if (modelLoadSlow && state === "streaming") setLoadNoticeShown(true);
-  }, [modelLoadSlow, state, session]);
-
-  // Each fresh streaming session starts pinned to the bottom, fade cleared.
-  useEffect(() => {
-    pinnedRef.current = true;
-    setOverflowing(false);
-  }, [session]);
+    const follow = () => {
+      el.classList.toggle("overflowing", el.scrollWidth > el.clientWidth);
+      el.scrollLeft = direction === "rtl" ? -el.scrollWidth : el.scrollWidth;
+    };
+    follow();
+    const observer = new ResizeObserver(follow);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [tail, direction, state, isVisible, phase, workKind, modelLoadSlow]);
 
   const shownNotice = notice && isNoticeState(state) ? notice : null;
   const noticeTitle = shownNotice
@@ -264,13 +252,6 @@ const RecordingOverlay: React.FC = () => {
   }, [noticeTitle, isVisible]);
 
   if (!isVisible && !shownNotice) return null;
-
-  // Re-pin when the user is within ~a line of the bottom; unpin otherwise.
-  const handleStreamScroll = () => {
-    const el = capRef.current;
-    if (!el) return;
-    pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 16;
-  };
 
   const fmtTime = (s: number) =>
     `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -353,77 +334,29 @@ const RecordingOverlay: React.FC = () => {
     ? () => commands.dismissOverlayNotice()
     : undefined;
 
-  // ---- Live overlay: a pill that sculpts open into a panel ----
-  const liveNotice = state === "live_notice" ? shownNotice : null;
-  if (state === "streaming" || liveNotice) {
-    const hasText =
-      streamText.committed.length > 0 || streamText.tentative.length > 0;
-    const working = !liveNotice && phase === "working";
-    // A notice keeps the transcript; with none, the panel explains the notice.
-    const noticeText =
-      liveNotice && !hasText
-        ? (noticeDisplay(liveNotice.code).explanation?.(t) ?? liveNotice.detail)
-        : null;
-    // While listening, a slow model load opens the panel with a notice where the
-    // text would be, so speech that isn't transcribing yet doesn't look ignored.
-    const loadingNotice = !liveNotice && modelLoadSlow && !working && !hasText;
-    // Keep the panel open whenever there's text — even while finalizing — so the
-    // transcript stays put under a working spinner instead of collapsing and
-    // squishing the text mid-stream. Only fall back to the small working pill
-    // when there was no text to preserve.
-    const open = liveNotice
-      ? hasText || !!noticeText
-      : hasText || loadingNotice || (loadNoticeShown && !working);
-    const collapsed = working && !hasText;
-
+  if (state === "streaming") {
+    const working = phase === "working";
+    const label =
+      workKind === "polishing" ? t("overlay.processing") : transcribingLabel;
+    const waiting = modelLoadSlow
+      ? t("overlay.loadingModel")
+      : t("overlay.listening");
     return (
       <div dir={direction} className={`ov-stage ${position}`}>
-        {noticeProbe}
-        <div
-          key={session}
-          className={`scard ${open ? "open" : ""} ${collapsed ? "working" : ""} ${
-            isVisible ? "" : "leaving"
-          } ${noticeClass}`}
-          style={liveNotice && !open ? { width: noticeWidth } : undefined}
-          onClick={dismissNotice}
-        >
-          <div className="stext">
-            <div className="stext-clip">
-              <div
-                className={`stext-cap ${overflowing ? "overflowing" : ""}`}
-                ref={capRef}
-                onScroll={handleStreamScroll}
-              >
-                <p>
-                  {loadingNotice && (
-                    <span className="sloading">
-                      {t("overlay.loadingModel")}
-                    </span>
-                  )}
-                  {noticeText && <span className="ndetail">{noticeText}</span>}
-                  <span className="committed">
-                    {streamText.committed ? streamText.committed + " " : ""}
-                  </span>
-                  <span className="tentative">{streamText.tentative}</span>
-                  {/* Drop the blinking caret once finalizing — it's no longer
-                      capturing, and a static spinner conveys the work. */}
-                  {!working && !loadingNotice && !liveNotice && (
-                    <span className="scaret" />
-                  )}
-                </p>
-              </div>
-            </div>
-          </div>
-          {liveNotice
-            ? noticeRow
-            : working
-              ? workingRow(
-                  workKind === "polishing"
-                    ? t("overlay.processing")
-                    : transcribingLabel,
-                  true,
-                )
-              : listeningRow(open, true)}
+        <div key={session} className="scard voice-strip">
+          <span className="voice-signal">
+            {working ? <span className="sspinner" /> : waveform}
+          </span>
+          <span
+            ref={preview}
+            className={`voice-preview ${!tail ? "waiting" : ""}`}
+          >
+            {working && (workKind === "polishing" || !tail)
+              ? label
+              : tail || waiting}
+          </span>
+          <span className="stimer">{fmtTime(elapsed)}</span>
+          {cancelBtn}
         </div>
       </div>
     );

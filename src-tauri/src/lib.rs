@@ -15,6 +15,7 @@ mod input;
 mod language_detection;
 mod languages;
 mod llm_client;
+mod localvoice;
 mod managers;
 mod memory;
 mod notices;
@@ -23,6 +24,7 @@ mod paste_tx;
 pub mod portable;
 #[cfg(target_os = "linux")]
 mod primary_selection;
+mod prompts;
 mod secure_input;
 mod settings;
 mod shortcut;
@@ -36,7 +38,7 @@ mod utils;
 pub mod webkit_renderer;
 
 pub use cli::CliArgs;
-#[cfg(debug_assertions)]
+#[cfg(all(debug_assertions, dev))]
 use specta_typescript::{BigIntExportBehavior, Typescript};
 use tauri_specta::{collect_commands, collect_events, Builder};
 #[cfg(target_os = "linux")]
@@ -109,7 +111,80 @@ fn build_console_filter() -> env_filter::Filter {
     builder.build()
 }
 
+fn build_settings_window(app: &AppHandle) -> tauri::Result<()> {
+    // Create main window programmatically so we can set data_directory
+    // for portable mode (redirects WebView2 cache to portable Data dir)
+    let mut win_builder =
+        tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("/".into()))
+            .title("LocalVoice")
+            .center()
+            .inner_size(utils::MAIN_WINDOW_SIZE.0, utils::MAIN_WINDOW_SIZE.1)
+            .min_inner_size(434.0, 444.0)
+            .resizable(true)
+            .maximizable(true)
+            .visible(false);
+
+    if let Some(data_dir) = portable::data_dir() {
+        win_builder = win_builder.data_directory(data_dir.join("webview"));
+    }
+
+    // Only used on macOS (to size it) and Windows (to disable WebView2
+    // browser accelerators).
+    #[cfg_attr(
+        not(any(target_os = "macos", target_os = "windows")),
+        allow(unused_variables)
+    )]
+    let main_window = win_builder.build()?;
+
+    // macOS draws the title bar inside the inner size; grow the window to fit it.
+    #[cfg(target_os = "macos")]
+    {
+        let bar = utils::measure_title_bar(&main_window);
+        if bar > 0.0 {
+            let (width, height) = utils::MAIN_WINDOW_SIZE;
+            let size = tauri::LogicalSize::new(width, height + bar);
+            let _ = main_window.set_min_size(Some(size));
+            let _ = main_window.set_size(size);
+            let _ = main_window.center();
+        }
+    }
+
+    // Disable WebView2 browser accelerators (F5, F6, Ctrl+F, F12, ...).
+    // A settings window has no use for them, and pressing F6 while
+    // recording a shortcut was reported to turn the whole window white
+    // (cjpais/Handy#1940), likely by triggering WebView2 focus cycling.
+    // DevTools stays enabled; only the F12 accelerator is lost.
+    #[cfg(target_os = "windows")]
+    {
+        let _ = main_window.with_webview(|webview| unsafe {
+            use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
+            use windows::core::Interface;
+
+            let result = webview
+                .controller()
+                .CoreWebView2()
+                .and_then(|core| core.Settings())
+                .and_then(|settings| settings.cast::<ICoreWebView2Settings3>())
+                .and_then(|settings| settings.SetAreBrowserAcceleratorKeysEnabled(false));
+
+            if let Err(error) = result {
+                log::warn!("Failed to disable WebView2 browser accelerators: {error}");
+            }
+        });
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    shortcut::apply_window_theme(app, settings::Theme::Dark);
+    Ok(())
+}
+
 fn show_main_window(app: &AppHandle) {
+    if app.get_webview_window("main").is_none() {
+        if let Err(e) = build_settings_window(app) {
+            log::error!("Settings failed to open: {e}");
+            return;
+        }
+    }
     if let Some(main_window) = app.get_webview_window("main") {
         if let Err(e) = main_window.unminimize() {
             log::error!("Failed to unminimize webview window: {}", e);
@@ -288,6 +363,12 @@ fn initialize_core_logic(app_handle: &AppHandle) {
 
     let tray = tray_builder
         .on_menu_event(|app, event| match event.id.as_ref() {
+            "prompt_mode" => {
+                if !tray::dictation_in_progress(app) {
+                    localvoice::toggle(app);
+                }
+                tray::rebuild_tray_menu(app);
+            }
             "settings" => {
                 show_main_window(app);
             }
@@ -298,12 +379,11 @@ fn initialize_core_logic(app_handle: &AppHandle) {
             "notice" => {
                 show_main_window(app);
             }
-            "check_updates" => {
-                let settings = settings::get_settings(app);
-                if settings::update_checks_effectively_enabled(&settings) {
-                    show_main_window(app);
-                    let _ = app.emit("check-for-updates", ());
-                }
+            "save_last" => {
+                let saved = prompts::prompt_save(app.clone(), None, String::new(), None).ok();
+                prompts::OPEN.store(saved.unwrap_or(-1), std::sync::atomic::Ordering::Relaxed);
+                show_main_window(app);
+                let _ = app.emit_to("main", "open-prompts", ());
             }
             "copy_last_transcript" => {
                 tray::copy_last_transcript(app);
@@ -569,6 +649,39 @@ fn run_headless_transcription(app: &AppHandle, args: &CliArgs) -> i32 {
             return 2;
         }
     };
+    let input_frames = samples.len();
+    let samples = if args.capture_filter {
+        use handy_recorder::{AudioChunk, Sink};
+        let vad = match managers::audio::create_capture_vad(get_settings(app).vad_backend, app) {
+            Ok(vad) => vad,
+            Err(e) => {
+                eprintln!("Capture filter failed: {e}");
+                return 1;
+            }
+        };
+        let size = vad.frame_samples();
+        let mut sink = audio_toolkit::CaptureSink::new(
+            vad,
+            audio_toolkit::VadPolicy::Streaming,
+            Arc::new(|_| {}),
+            Arc::new(|_| {}),
+            std::sync::mpsc::channel().0,
+        );
+        let mut frame = vec![0.0; size];
+        for chunk in samples.chunks(size) {
+            frame.fill(0.0);
+            frame[..chunk.len()].copy_from_slice(chunk);
+            sink.process_chunk(AudioChunk {
+                samples: &frame,
+                sample_rate: 16000,
+                channels: 1,
+                valid_frames: chunk.len(),
+            });
+        }
+        sink.finish().samples
+    } else {
+        samples
+    };
     let audio_secs = samples.len() as f64 / 16_000.0;
 
     let tm = app.state::<Arc<TranscriptionManager>>();
@@ -613,8 +726,34 @@ fn run_headless_transcription(app: &AppHandle, args: &CliArgs) -> i32 {
                 return 1;
             }
         }
+        if args.replay_live {
+            tm.start_stream();
+            let router = tm.stream_router();
+            let clock = Instant::now();
+            let mut total = 0;
+            for frame in samples.chunks(320) {
+                total += frame.len();
+                let deadline = std::time::Duration::from_secs_f64(total as f64 / 16000.0);
+                std::thread::sleep(deadline.saturating_sub(clock.elapsed()));
+                router.feed(frame);
+            }
+            if !tm.is_streaming() {
+                tm.cancel_stream();
+                // A capture with no speech left after the filter has nothing
+                // to stream; it goes through batch like the app does.
+                if !samples.is_empty() {
+                    eprintln!("Streaming was not active");
+                    return 1;
+                }
+            }
+        }
         let t = Instant::now();
-        match tm.transcribe(samples.clone()) {
+        let output = if args.replay_live {
+            tm.transcribe_recording(samples.clone()).map(|r| r.text)
+        } else {
+            tm.transcribe(samples.clone())
+        };
+        match output {
             Ok(out) => text = out,
             Err(e) => {
                 eprintln!("error: transcribe failed: {}", e);
@@ -637,6 +776,8 @@ fn run_headless_transcription(app: &AppHandle, args: &CliArgs) -> i32 {
                 "model": model_id,
                 "requested_device": requested_device,
                 "bound_backend": bound_backend,
+                "replay_live": args.replay_live,
+                "input_frames": input_frames,
                 "audio_secs": audio_secs,
                 "load_ms": load_ms,
                 "transcribe_ms": times_ms,
@@ -690,6 +831,17 @@ pub fn run(cli_args: CliArgs) {
 
     let specta_builder = Builder::<tauri::Wry>::new()
         .commands(collect_commands![
+            prompts::prompt_open,
+            prompts::prompt_list,
+            prompts::prompt_recent,
+            prompts::prompt_clear,
+            prompts::prompt_save,
+            prompts::prompt_delete,
+            prompts::prompt_copy,
+            prompts::prompt_polish,
+            localvoice::localvoice_mode,
+            localvoice::set_localvoice_mode,
+            localvoice::localvoice_editor,
             shortcut::change_binding,
             shortcut::reset_binding,
             shortcut::change_shortcut_activation_setting,
@@ -835,7 +987,7 @@ pub fn run(cli_args: CliArgs) {
             notices::NoticesChanged,
         ]);
 
-    #[cfg(debug_assertions)] // <- Only export on non-release builds
+    #[cfg(all(debug_assertions, dev))] // <- Only export on non-release builds
     specta_builder
         .export(
             Typescript::default().bigint(BigIntExportBehavior::Number),
@@ -878,11 +1030,11 @@ pub fn run(cli_args: CliArgs) {
                     Target::new(if let Some(data_dir) = portable::data_dir() {
                         TargetKind::Folder {
                             path: data_dir.join("logs"),
-                            file_name: Some("handy".into()),
+                            file_name: Some("localvoice".into()),
                         }
                     } else {
                         TargetKind::LogDir {
-                            file_name: Some("handy".into()),
+                            file_name: Some("localvoice".into()),
                         }
                     })
                     .filter(|metadata| {
@@ -914,7 +1066,11 @@ pub fn run(cli_args: CliArgs) {
     // instance instead.
     if !headless_mode {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if args.iter().any(|a| a == "--toggle-transcription") {
+            if args.iter().any(|a| a == "--quit-if-idle") {
+                if !tray::dictation_in_progress(app) {
+                    app.exit(0);
+                }
+            } else if args.iter().any(|a| a == "--toggle-transcription") {
                 signal_handle::send_transcription_input(app, "transcribe", "CLI");
             } else if args.iter().any(|a| a == "--toggle-post-process") {
                 signal_handle::send_transcription_input(app, "transcribe_with_post_process", "CLI");
@@ -938,7 +1094,6 @@ pub fn run(cli_args: CliArgs) {
     let mut app = builder
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_os::init())
         .plugin(system_languages::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -975,6 +1130,11 @@ pub fn run(cli_args: CliArgs) {
             system_languages::log_system_languages();
 
             specta_builder.mount_events(app);
+
+            if cli_args.quit_if_idle {
+                app.handle().exit(0);
+                return Ok(());
+            }
 
             // Headless one-shot path (`--transcribe-file` / `--list-devices` /
             // `--list-models`): initialize only what transcription needs — the
@@ -1016,66 +1176,6 @@ pub fn run(cli_args: CliArgs) {
                 return Ok(());
             }
 
-            // Create main window programmatically so we can set data_directory
-            // for portable mode (redirects WebView2 cache to portable Data dir)
-            let mut win_builder =
-                tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("/".into()))
-                    .title("Handy")
-                    .inner_size(utils::MAIN_WINDOW_SIZE.0, utils::MAIN_WINDOW_SIZE.1)
-                    .min_inner_size(utils::MAIN_WINDOW_SIZE.0, utils::MAIN_WINDOW_SIZE.1)
-                    .resizable(true)
-                    .maximizable(true)
-                    .visible(false);
-
-            if let Some(data_dir) = portable::data_dir() {
-                win_builder = win_builder.data_directory(data_dir.join("webview"));
-            }
-
-            // Only used on macOS (to size it) and Windows (to disable WebView2
-            // browser accelerators).
-            #[cfg_attr(
-                not(any(target_os = "macos", target_os = "windows")),
-                allow(unused_variables)
-            )]
-            let main_window = win_builder.build()?;
-
-            // macOS draws the title bar inside the inner size; grow the window to fit it.
-            #[cfg(target_os = "macos")]
-            {
-                let bar = utils::measure_title_bar(&main_window);
-                if bar > 0.0 {
-                    let (width, height) = utils::MAIN_WINDOW_SIZE;
-                    let size = tauri::LogicalSize::new(width, height + bar);
-                    let _ = main_window.set_min_size(Some(size));
-                    let _ = main_window.set_size(size);
-                    let _ = main_window.center();
-                }
-            }
-
-            // Disable WebView2 browser accelerators (F5, F6, Ctrl+F, F12, ...).
-            // A settings window has no use for them, and pressing F6 while
-            // recording a shortcut was reported to turn the whole window white
-            // (cjpais/Handy#1940), likely by triggering WebView2 focus cycling.
-            // DevTools stays enabled; only the F12 accelerator is lost.
-            #[cfg(target_os = "windows")]
-            {
-                let _ = main_window.with_webview(|webview| unsafe {
-                    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
-                    use windows::core::Interface;
-
-                    let result = webview
-                        .controller()
-                        .CoreWebView2()
-                        .and_then(|core| core.Settings())
-                        .and_then(|settings| settings.cast::<ICoreWebView2Settings3>())
-                        .and_then(|settings| settings.SetAreBrowserAcceleratorKeysEnabled(false));
-
-                    if let Err(error) = result {
-                        log::warn!("Failed to disable WebView2 browser accelerators: {error}");
-                    }
-                });
-            }
-
             let mut settings = get_settings(app.handle());
 
             // Apply the persisted appearance theme to the native title bar before
@@ -1105,6 +1205,10 @@ pub fn run(cli_args: CliArgs) {
             app.manage(TranscriptionCoordinator::new(app_handle.clone()));
 
             initialize_core_logic(&app_handle);
+            localvoice::init(&app_handle);
+            // Hotkeys and paste must work without a settings WebView.
+            commands::initialize_enigo(app_handle.clone()).map_err(std::io::Error::other)?;
+            commands::initialize_shortcuts(app_handle.clone()).map_err(std::io::Error::other)?;
 
             // Secure Input monitor (macOS): detects stuck secure input that
             // silently blocks keyed shortcuts, warns the user, and activates
@@ -1119,22 +1223,7 @@ pub fn run(cli_args: CliArgs) {
                 settings.overlay_style != settings::OverlayStyle::None,
             );
 
-            // Pre-warm GPU/accelerator enumeration on a background thread. The first
-            // device listing opens the GPU, which on macOS loads ggml's Metal library
-            // and compiles it when the system shader cache does not have it yet, so it
-            // stays off the startup path. get_available_accelerators then enumerates
-            // ORT execution providers and transcribe-cpp compute devices; without this
-            // the cost is paid synchronously when the user first opens Advanced
-            // settings, freezing the UI. The device list is kept by the
-            // transcription engine and refreshed by every worker it starts that may
-            // use the GPU (CPU-only workers can't see it).
-            let devices_app_handle = app_handle.clone();
-            std::thread::spawn(move || {
-                let tm = devices_app_handle.state::<Arc<TranscriptionManager>>();
-                crate::managers::transcription::report_compute_devices(&tm);
-                let _ = crate::managers::transcription::get_available_accelerators(&tm);
-            });
-
+            // The speech worker enumerates devices while loading the selected model.
             // Permission onboarding always opens the window.
             let should_force_show = should_force_show_permissions_window(&app_handle);
             if should_force_show || !tray::starts_hidden(&settings, &cli_args) {
@@ -1166,6 +1255,11 @@ pub fn run(cli_args: CliArgs) {
                     return;
                 }
 
+                // The overlay keeps the event loop alive. Free the settings renderer.
+                #[cfg(windows)]
+                if window.label()=="main" && tray_enabled && window.app_handle().get_webview_window("recording_overlay").is_some() {
+                    return;
+                }
                 api.prevent_close();
                 let _res = window.hide();
 
@@ -1215,6 +1309,7 @@ pub fn run(cli_args: CliArgs) {
             }
             show_main_window(app);
         }
+        tauri::RunEvent::Exit => localvoice::stop(),
         // No transcription teardown on exit: transcribe.cpp runs only in the
         // worker process, which exits by itself as soon as this process's end
         // of its stdin closes, even if it is hung. Waiting on an unload here

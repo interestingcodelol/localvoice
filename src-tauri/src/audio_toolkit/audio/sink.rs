@@ -138,7 +138,13 @@ impl CaptureSink {
 
     /// Hands back the recording and the detector. Logs what VAD still held
     /// back when the recording stopped.
-    pub fn finish(self) -> CapturedAudio {
+    pub fn finish(mut self) -> CapturedAudio {
+        if self.policy == VadPolicy::Streaming {
+            let tail = self.vad.detector.take_voiced_tail();
+            if !tail.is_empty() {
+                Self::emit(&mut self.samples, &self.on_audio, &tail);
+            }
+        }
         // Diagnostic for audio still withheld when capture stopped; it is not
         // conclusive in either direction.
         if self.policy != VadPolicy::Disabled {

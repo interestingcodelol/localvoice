@@ -52,6 +52,10 @@ pub trait VoiceActivityDetector: Send + Sync {
         None
     }
 
+    /// Final voiced onset still waiting for a second frame at key-up.
+    fn take_voiced_tail(&mut self) -> Vec<f32> {
+        Vec::new()
+    }
     fn reset(&mut self) {}
 }
 
