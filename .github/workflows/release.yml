@@ -100,6 +100,22 @@ jobs:
           $sums | Out-File -Encoding ascii dist-release\SHA256SUMS.txt
           Get-Content dist-release\SHA256SUMS.txt
 
+      # Install silently on the runner and start the installed copy headless:
+      # proves the installer carries the engine and VC++ runtime DLLs.
+      - name: Install and smoke test
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist-release -Filter "*-setup.exe" | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList "/S" -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA", "$env:ProgramFiles" -Recurse -Filter "localvoice.exe" -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -notlike "*\target\*" } | Select-Object -First 1
+          if (-not $exe) { throw "installed localvoice.exe not found" }
+          "installed at $($exe.DirectoryName)"
+          Get-ChildItem $exe.DirectoryName -Filter "*.dll" | Select-Object -ExpandProperty Name
+          $out = & $exe.FullName --list-devices 2>&1 | Out-String
+          $out
+          if ($out -notmatch "kind=cpu") { throw "installed build did not list a CPU compute device" }
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: localvoice-windows-x64
