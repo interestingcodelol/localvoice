@@ -92,9 +92,12 @@ jobs:
           $setup = Get-ChildItem src-tauri\target\release\bundle\nsis -Filter "*-setup.exe" | Select-Object -First 1
           if (-not $setup) { throw "NSIS installer not found" }
           Copy-Item $setup.FullName dist-release\
-          Get-ChildItem dist-release -File | ForEach-Object {
+          # Hash first, write after: piping straight into Out-File would list
+          # (and lock) the sums file while it is being written.
+          $sums = Get-ChildItem dist-release -File | ForEach-Object {
             "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
-          } | Out-File -Encoding ascii dist-release\SHA256SUMS.txt
+          }
+          $sums | Out-File -Encoding ascii dist-release\SHA256SUMS.txt
           Get-Content dist-release\SHA256SUMS.txt
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

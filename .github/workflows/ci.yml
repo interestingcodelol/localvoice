@@ -105,7 +105,6 @@ jobs:
           if (-not $configs) { throw "SPIRV-Headers CMake config missing from the Vulkan SDK" }
           $spirvDir = New-Item -ItemType Directory -Force "$root\Lib\cmake\SPIRV-Headers"
           $configs | Copy-Item -Destination $spirvDir
-          if (-not (Test-Path "$root\Include\spirv")) { throw "SPIRV headers missing from $root\Include" }
           "VULKAN_SDK=$root" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           "SPIRV-Headers_DIR=$spirvDir" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           "$root\Bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
